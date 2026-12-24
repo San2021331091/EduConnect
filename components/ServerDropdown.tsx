@@ -154,7 +154,7 @@ const ServerDropdown: React.FC<ServerDropdownProps> = ({
       </Button>
 
       {open && (
-        <div className="absolute top-full left-0 mt-1 w-56 bg-background border rounded-md shadow-lg z-50">
+        <div className="absolute top-full left-0 z-50 mt-1 w-56 max-w-[calc(100vw-5rem)] bg-background border rounded-md shadow-lg z-50">
           <ul className="flex flex-col text-sm">
             {menuItems.map((item, idx) => (
               <li key={idx}>

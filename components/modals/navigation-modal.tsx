@@ -118,7 +118,7 @@ const NavigationModal = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md bg-[#313338] text-[#F2F3F5] p-0 overflow-hidden">
+      <DialogContent className="w-full max-w-md bg-[#313338] text-[#F2F3F5] p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6">
           <DialogTitle className="text-center text-2xl font-bold text-white">
             Customize your EduConnect server

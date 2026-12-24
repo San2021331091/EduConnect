@@ -33,8 +33,8 @@ const InviteFriendsModal: React.FC<InviteFriendsModalProps> = ({ isOpen, onClose
             Share this link to invite your friends to the server:
           </p>
 
-          <div className="flex gap-2">
-            <Input value={inviteLink} readOnly className="flex-1" />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input value={inviteLink} readOnly className="min-w-0 flex-1" />
             <Button className='bg-green-700 text-white' onClick={handleCopy} size="sm">
               <Copy className="h-4 w-4 mr-1" />
               {copied ? 'Copied!' : 'Copy'}

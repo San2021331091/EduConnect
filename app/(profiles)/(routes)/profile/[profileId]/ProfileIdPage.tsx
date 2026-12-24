@@ -105,7 +105,7 @@ const ProfileIdPage: React.FC = (): React.JSX.Element => {
   if (!profile) return <div className="text-center mt-10">Profile not found.</div>;
 
   return (
-    <div className="flex justify-center mt-10">
+    <div className="flex justify-center px-4 py-6 sm:mt-4 sm:py-10">
       <Card className="w-full max-w-md shadow-lg">
         <CardHeader>
           <CardTitle>Profile Card</CardTitle>
@@ -164,14 +164,14 @@ const ProfileIdPage: React.FC = (): React.JSX.Element => {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex space-x-2 mt-4">
-            <Button className="flex-1 bg-green-500! text-white" onClick={handleSave} disabled={saving}>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <Button className="min-h-11 flex-1 bg-green-500! text-white" onClick={handleSave} disabled={saving}>
               {saving ? "Saving..." : "Save Changes"}
             </Button>
-            <Button className="flex-1" variant="destructive" onClick={handleDelete}>
+            <Button className="min-h-11 flex-1" variant="destructive" onClick={handleDelete}>
               Delete Profile
             </Button>
-            <Button className="flex-1 flex items-center justify-center space-x-2 bg-blue-500 text-white" onClick={handleLogout}>
+            <Button className="flex min-h-11 flex-1 items-center justify-center space-x-2 bg-blue-500 text-white" onClick={handleLogout}>
               <LogOut className="w-5 h-5" />
               <span>Logout</span>
             </Button>

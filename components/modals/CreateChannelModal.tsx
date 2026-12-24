@@ -123,7 +123,7 @@ const CreateChannelModal: React.FC<CreateChannelModalProps> = ({
             <RadioGroup
               value={channelType}
               onValueChange={(value) => setChannelType(value as ChannelType)}
-              className="flex gap-4 mt-1"
+              className="mt-1 flex flex-wrap gap-x-4 gap-y-2"
             >
               <div className="flex items-center gap-2">
                 <RadioGroupItem value="TEXT" id="text" />

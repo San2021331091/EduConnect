@@ -109,8 +109,8 @@ const TextChannel: React.FC<TextChannelProps> = ({
 
   /* ================= UI ================= */
   return (
-    <div className="flex flex-col h-full">
-      <ScrollArea className="flex-1 px-6 py-4">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <ScrollArea className="min-h-0 flex-1 px-3 py-4 sm:px-6">
         {messages.length === 0 && (
           <p className="text-sm text-muted-foreground">
             No messages yet. Send a message 👋
@@ -126,9 +126,9 @@ const TextChannel: React.FC<TextChannelProps> = ({
                 key={msg.id}
                 className={`flex ${isMe ? "justify-end" : "justify-start"}`}
               >
-                <div className="flex gap-2 max-w-[70%]">
+                <div className="flex min-w-0 max-w-[88%] gap-2 sm:max-w-[70%]">
                   {!isMe && (
-                    <Avatar className="h-8 w-8">
+                    <Avatar className="h-8 w-8 shrink-0">
                       <AvatarFallback>
                         {(getSenderName(msg.senderId) || msg.senderId || "?")
                           .charAt(0)
@@ -138,7 +138,7 @@ const TextChannel: React.FC<TextChannelProps> = ({
                   )}
 
                   <Card
-                    className={`px-4 py-2 ${
+                    className={`min-w-0 px-3 py-2 sm:px-4 ${
                       isMe
                         ? "bg-blue-600! text-white!"
                         : "bg-green-500! text-white!"
@@ -146,7 +146,7 @@ const TextChannel: React.FC<TextChannelProps> = ({
                   >
                     {/* TEXT MESSAGE */}
                     {msg.type === MessageType.TEXT && (
-                      <p className="text-sm">{msg.content}</p>
+                      <p className="text-sm break-words whitespace-pre-wrap">{msg.content}</p>
                     )}
 
                     {/* FILE MESSAGE */}
@@ -160,11 +160,11 @@ const TextChannel: React.FC<TextChannelProps> = ({
                             alt={msg.fileName}
                             width={150}
                             height={100}
-                            className="rounded"
+                            className="h-auto max-w-full rounded"
                           />
                         ) : msg.fileName?.endsWith(".mp4") ||
                           msg.fileName?.endsWith(".mov") ? (
-                          <video width={150} controls>
+                          <video width={150} controls className="max-w-full">
                             <source src={msg.fileUrl} type="video/mp4" />
                             Your browser does not support the video tag.
                           </video>
@@ -197,7 +197,7 @@ const TextChannel: React.FC<TextChannelProps> = ({
       </ScrollArea>
 
       {/* INPUT + FILE PREVIEW */}
-      <div className="p-4 border-t">
+      <div className="shrink-0 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-4">
         <div className="flex flex-col gap-1">
           {file && (
             <div className="flex flex-col gap-1 text-xs text-blue-500">
@@ -217,8 +217,8 @@ const TextChannel: React.FC<TextChannelProps> = ({
             </div>
           )}
 
-          <div className="flex gap-3 items-center bg-muted px-4 py-3 rounded-xl">
-            <label>
+          <div className="flex items-center gap-2 rounded-xl bg-muted px-2 py-2 sm:gap-3 sm:px-4 sm:py-3">
+            <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center" aria-label="Attach a file">
               <Plus className="h-5 w-5 cursor-pointer" />
               <input
                 type="file"
@@ -235,10 +235,10 @@ const TextChannel: React.FC<TextChannelProps> = ({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && sendMessage()}
               placeholder="Type a message"
-              className="border-0 bg-transparent"
+              className="h-11 min-w-0 flex-1 border-0 bg-transparent text-base sm:h-9 sm:text-sm"
             />
 
-            <Button size="icon" onClick={sendMessage} className="bg-blue-600!">
+            <Button size="icon" onClick={sendMessage} className="size-11 shrink-0 bg-blue-600!" aria-label="Send message">
               <Send className="h-4 w-4 text-white" />
             </Button>
           </div>

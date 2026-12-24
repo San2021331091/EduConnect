@@ -123,7 +123,7 @@ const onSubmit = async (data: SignUpForm) => {
 
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#313338] px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-[#313338] px-4 py-6 sm:py-10">
       <Card className="w-full max-w-md bg-[#2b2d31] border-none shadow-xl text-white">
         <CardHeader className="text-center space-y-2">
           <CardTitle className="text-2xl font-semibold">Create an account</CardTitle>

@@ -168,9 +168,9 @@ const VideoChannel = ({ channelId, userId, server }: VideoChannelProps) => {
   }, [timerActive]);
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center text-white relative">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-wrap content-start items-start justify-center gap-3 overflow-y-auto p-3 pb-28 text-white sm:p-4 sm:pb-28">
       {timerActive && (
-        <div className="absolute top-4 text-lg font-medium bg-black bg-opacity-50 px-4 py-1 rounded">
+        <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded bg-black/50 px-3 py-1 text-sm font-medium whitespace-nowrap sm:top-4 sm:px-4 sm:text-lg">
           Call Duration: {Math.floor(callDuration / 60).toString().padStart(2, "0")}:
           {(callDuration % 60).toString().padStart(2, "0")}
         </div>
@@ -181,7 +181,7 @@ const VideoChannel = ({ channelId, userId, server }: VideoChannelProps) => {
       {participants.map((p) => (
         <div
           key={p.id}
-          className="relative w-180 max-w-full aspect-video bg-gray-900 rounded-xl overflow-hidden shadow-lg mt-2"
+          className="relative aspect-video w-full max-w-3xl lg:basis-[calc(50%-0.375rem)] overflow-hidden rounded-xl bg-gray-900 shadow-lg"
         >
           <div className="absolute top-2 left-2 bg-black bg-opacity-50 px-2 py-1 rounded text-sm font-semibold z-10">
             {p.name}
@@ -197,22 +197,23 @@ const VideoChannel = ({ channelId, userId, server }: VideoChannelProps) => {
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-gray-700 text-4xl font-semibold">
+            <div className="flex h-full w-full items-center justify-center bg-gray-700 text-3xl font-semibold sm:text-4xl">
               {p.name.charAt(0).toUpperCase()}
             </div>
           )}
         </div>
       ))}
 
-      <div className="absolute bottom-6 flex gap-6">
-        <Button size="icon" onClick={toggleMic}>
+      <div className="absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 gap-4 sm:gap-6">
+        <Button size="icon" className="size-12 rounded-full" onClick={toggleMic}>
           {isMicOn ? <Mic /> : <MicOff />}
         </Button>
-        <Button size="icon" onClick={toggleCamera}>
+        <Button size="icon" className="size-12 rounded-full" onClick={toggleCamera}>
           {isCameraOn ? <Video /> : <VideoOff />}
         </Button>
         <Button
           size="icon"
+          className="size-12 rounded-full"
           variant="destructive"
           onClick={() => {
             stream?.getTracks().forEach((track) => track.stop());

@@ -125,9 +125,9 @@ const ManageMembersModal: React.FC<ManageMembersModalProps> = ({
           {members.map((member) => (
             <div
               key={member.id}
-              className="flex items-center justify-between gap-3 p-2 rounded hover:bg-muted"
+              className="flex flex-wrap items-center justify-between gap-3 rounded p-2 hover:bg-muted"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 items-center gap-3">
                 <Avatar className="h-8 w-8">
                   <AvatarFallback
                     className="text-white font-bold flex items-center justify-center"

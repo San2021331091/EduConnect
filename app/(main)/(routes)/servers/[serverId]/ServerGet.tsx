@@ -22,7 +22,7 @@ import TextChannel from "@/components/channels/TextChannel";
 import AudioChannel from "@/components/channels/AudioChannel";
 import VideoChannel from "@/components/channels/VideoChannel";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { Menu, Pencil, Trash2, Users, X } from "lucide-react";
 import { Channel } from "@/app/model/channels/channels";
 import EditChannelModal from "@/components/modals/EditChannelModal";
 import DeleteChannelAlert from "@/components/modals/DeleteChannelAlert";
@@ -45,6 +45,13 @@ const ServerGet: React.FC = (): React.JSX.Element => {
 
   const [channelSearch, setChannelSearch] = useState<string>("");
   const [showWelcome, setShowWelcome] = useState<boolean>(false);
+  const [mobileChannelsOpen, setMobileChannelsOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+
+  const selectChannel = (id: string) => {
+    setActiveChannelId(id);
+    setMobileChannelsOpen(false);
+  };
 
   /* ================= LOAD SERVER & USER ================= */
   useEffect(() => {
@@ -78,7 +85,7 @@ const ServerGet: React.FC = (): React.JSX.Element => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen bg-background">
+      <div className="flex items-center justify-center h-dvh bg-background">
         <CircularProgress
           value={50}
           size={60}
@@ -91,7 +98,7 @@ const ServerGet: React.FC = (): React.JSX.Element => {
  
   if (showWelcome && currentUser) {
     return (
-      <div className="flex items-center justify-center h-screen bg-background">
+      <div className="flex items-center justify-center h-dvh bg-background">
         <div className="w-full max-w-md px-4">
           <Alert>
             <AlertTitle>Welcome!</AlertTitle>
@@ -106,7 +113,7 @@ const ServerGet: React.FC = (): React.JSX.Element => {
   }
   if (!server || !currentUser ) {
     return (
-      <div className="flex items-center justify-center h-screen bg-background text-muted-foreground">
+      <div className="flex items-center justify-center h-dvh bg-background text-muted-foreground">
         Server or user not found
       </div>
     );
@@ -130,9 +137,27 @@ const ServerGet: React.FC = (): React.JSX.Element => {
   };
 
   return (
-    <div className="flex h-screen bg-background text-foreground">
-      {/* ================= CHANNEL SIDEBAR ================= */}
-      <aside className="w-64 border bg-muted/40">
+    <div className="relative flex h-dvh overflow-hidden bg-background text-foreground">
+      {/* Mobile drawer backdrop */}
+      {(mobileChannelsOpen || membersOpen) && (
+        <button
+          type="button"
+          aria-label="Close panel"
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          onClick={() => {
+            setMobileChannelsOpen(false);
+            setMembersOpen(false);
+          }}
+        />
+      )}
+
+      {/* ================= CHANNEL SIDEBAR =================
+          Drawer on phones, static column from tablet (md) up. */}
+      <aside
+        className={`fixed inset-y-0 left-16 z-40 flex w-[min(18rem,calc(100vw-4rem))] shrink-0 flex-col border bg-muted transition-transform duration-200 sm:left-18 md:static md:z-auto md:w-56 md:translate-x-0 md:bg-muted/40 lg:w-64 ${
+          mobileChannelsOpen ? "translate-x-0" : "-translate-x-[calc(100%+4rem)]"
+        }`}
+      >
         <div className="p-4 font-semibold">
           <ServerDropdown server={server} setServer={setServer} />
         </div>
@@ -144,11 +169,11 @@ const ServerGet: React.FC = (): React.JSX.Element => {
             value={channelSearch}
             onChange={(e) => setChannelSearch(e.target.value)}
             placeholder="Search channels"
-            className="h-8"
+            className="h-10 text-base sm:h-8 sm:text-sm"
           />
         </div>
 
-        <ScrollArea className="flex-1 px-2 m-3 space-y-4">
+        <ScrollArea className="m-2 min-h-0 flex-1 space-y-4 px-1 sm:m-3 sm:px-2">
           {/* ================= TEXT CHANNELS ================= */}
           {groupedChannels.TEXT.length > 0 && (
             <div>
@@ -164,8 +189,8 @@ const ServerGet: React.FC = (): React.JSX.Element => {
                     variant={
                       activeChannelId === channel.id ? "secondary" : "ghost"
                     }
-                    className="w-full justify-start"
-                    onClick={() => setActiveChannelId(channel.id)}
+                    className="min-h-11 w-full min-w-0 justify-start truncate pr-14 text-left"
+                    onClick={() => selectChannel(channel.id)}
                   >
                     {channel.name.toUpperCase()}
                   </Button>
@@ -173,7 +198,7 @@ const ServerGet: React.FC = (): React.JSX.Element => {
                   {/* Edit Icon */}
                   <Pencil
                     size={16}
-                    className="absolute right-8 hidden group-hover:block cursor-pointer text-muted-foreground hover:text-foreground"
+                    className="absolute right-9 cursor-pointer p-1 text-muted-foreground hover:text-foreground lg:hidden lg:group-hover:block"
                     onClick={() => setEditModalChannel(channel)}
                   />
 
@@ -181,7 +206,7 @@ const ServerGet: React.FC = (): React.JSX.Element => {
 
                   <Trash2
                     size={16}
-                    className={`absolute right-2 hidden group-hover:block cursor-pointer text-red-500 hover:text-red-600 ${
+                    className={`absolute right-2 cursor-pointer p-1 text-red-500 hover:text-red-600 lg:hidden lg:group-hover:block ${
                       server.channels.length === 1
                         ? "opacity-40 cursor-not-allowed hover:text-red-500"
                         : ""
@@ -211,8 +236,8 @@ const ServerGet: React.FC = (): React.JSX.Element => {
                     variant={
                       activeChannelId === channel.id ? "secondary" : "ghost"
                     }
-                    className="w-full justify-start"
-                    onClick={() => setActiveChannelId(channel.id)}
+                    className="min-h-11 w-full min-w-0 justify-start truncate pr-14 text-left"
+                    onClick={() => selectChannel(channel.id)}
                   >
                     🔊 {channel.name.toUpperCase()}
                   </Button>
@@ -220,14 +245,14 @@ const ServerGet: React.FC = (): React.JSX.Element => {
                   {/* Edit Icon */}
                   <Pencil
                     size={16}
-                    className="absolute right-8 hidden group-hover:block cursor-pointer text-muted-foreground hover:text-foreground"
+                    className="absolute right-9 cursor-pointer p-1 text-muted-foreground hover:text-foreground lg:hidden lg:group-hover:block"
                     onClick={() => setEditModalChannel(channel)}
                   />
 
                   {/* Delete Icon */}
                   <Trash2
                     size={16}
-                    className={`absolute right-2 hidden group-hover:block cursor-pointer text-red-500 hover:text-red-600 ${
+                    className={`absolute right-2 cursor-pointer p-1 text-red-500 hover:text-red-600 lg:hidden lg:group-hover:block ${
                       server.channels.length === 1
                         ? "opacity-40 cursor-not-allowed hover:text-red-500"
                         : ""
@@ -257,8 +282,8 @@ const ServerGet: React.FC = (): React.JSX.Element => {
                     variant={
                       activeChannelId === channel.id ? "secondary" : "ghost"
                     }
-                    className="w-full justify-start"
-                    onClick={() => setActiveChannelId(channel.id)}
+                    className="min-h-11 w-full min-w-0 justify-start truncate pr-14 text-left"
+                    onClick={() => selectChannel(channel.id)}
                   >
                     📹 {channel.name.toUpperCase()}
                   </Button>
@@ -266,7 +291,7 @@ const ServerGet: React.FC = (): React.JSX.Element => {
                   {/* Edit Icon */}
                   <Pencil
                     size={16}
-                    className="absolute right-8 hidden group-hover:block cursor-pointer text-muted-foreground hover:text-foreground"
+                    className="absolute right-9 cursor-pointer p-1 text-muted-foreground hover:text-foreground lg:hidden lg:group-hover:block"
                     onClick={() => setEditModalChannel(channel)}
                   />
 
@@ -274,7 +299,7 @@ const ServerGet: React.FC = (): React.JSX.Element => {
 
                   <Trash2
                     size={16}
-                    className={`absolute right-2 hidden group-hover:block cursor-pointer text-red-500 hover:text-red-600 ${
+                    className={`absolute right-2 cursor-pointer p-1 text-red-500 hover:text-red-600 lg:hidden lg:group-hover:block ${
                       server.channels.length === 1
                         ? "opacity-40 cursor-not-allowed hover:text-red-500"
                         : ""
@@ -292,12 +317,32 @@ const ServerGet: React.FC = (): React.JSX.Element => {
       </aside>
 
       {/* ================= MAIN CONTENT ================= */}
-      <main className="flex flex-1 flex-col m-3">
+      <main className="flex min-w-0 flex-1 flex-col sm:m-3">
         {/* HEADER */}
-        <div className="h-12 flex items-center px-4 border-b ">
-          <span className="font-semibold text-sm">
+        <div className="flex h-14 shrink-0 items-center gap-2 border-b px-3 sm:h-12 sm:px-4">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-11 shrink-0 md:hidden"
+            aria-label="Open channel list"
+            onClick={() => setMobileChannelsOpen(true)}
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+          <span className="min-w-0 flex-1 truncate font-semibold text-sm">
             {activeChannel?.name.toUpperCase()}
           </span>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-11 shrink-0 lg:hidden"
+            aria-label="Toggle member list"
+            onClick={() => setMembersOpen((open) => !open)}
+          >
+            <Users className="h-5 w-5" />
+          </Button>
         </div>
 
         {/* DYNAMIC CHANNEL RENDERING */}
@@ -327,16 +372,30 @@ const ServerGet: React.FC = (): React.JSX.Element => {
       </main>
 
       {/* ================= MEMBERS ================= */}
-      <aside className="w-60 border-l bg-muted/40 hidden md:block">
-        <div className="p-3 text-xs text-muted-foreground">
-          MEMBERS — {server.members.length}
+      <aside
+        className={`fixed inset-y-0 right-0 z-40 w-[min(18rem,85vw)] shrink-0 overflow-y-auto border-l bg-muted px-3 transition-transform duration-200 lg:static lg:z-auto lg:w-60 lg:translate-x-0 lg:bg-muted/40 ${
+          membersOpen ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between p-3 text-xs text-muted-foreground">
+          <span>MEMBERS — {server.members.length}</span>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-11 lg:hidden"
+            aria-label="Close member list"
+            onClick={() => setMembersOpen(false)}
+          >
+            <X className="h-5 w-5" />
+          </Button>
         </div>
         {server.members.map((member) => {
           const hasImage = Boolean(member?.profile?.imgURL);
           const displayName = member?.profile?.name || member?.role;
 
           return (
-            <div key={member?.id} className="flex items-center gap-3 py-2">
+            <div key={member?.id} className="flex min-w-0 items-center gap-3 py-2">
               {hasImage ? (
                 <Image
                   src={member?.profile?.imgURL}

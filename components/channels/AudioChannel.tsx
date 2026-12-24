@@ -247,22 +247,22 @@ const AudioChannel: React.FC<AudioChannelProps> = ({ channelId, userId, server }
   }, [stream]);
 
   return (
-    <div className="flex-1 flex flex-col bg-gray-900 text-white">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-gray-900 text-white">
       {/* HEADER */}
-      <div className="p-4 flex items-center justify-between border-b border-gray-700">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-700 p-3 sm:p-4">
         <h2 className="text-lg font-semibold">🎤 Voice Channel</h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isCallActive && <span className="text-sm">{formatTime(callDuration)}</span>}
-          <Button size="sm" variant={isMicOn ? "destructive" : "secondary"} onClick={toggleMic}>
+          <Button size="sm" className="min-h-11" variant={isMicOn ? "destructive" : "secondary"} onClick={toggleMic}>
             {isMicOn ? <Mic className="w-4 h-4 mr-1" /> : <MicOff className="w-4 h-4 mr-1" />}
             {isMicOn ? "Mic On" : "Mic Off"}
           </Button>
           {!isCallActive ? (
-            <Button size="sm" variant="outline" onClick={startCall}>
+            <Button size="sm" className="min-h-11" variant="outline" onClick={startCall}>
               <Phone className="w-4 h-4 mr-1" /> Start Call
             </Button>
           ) : (
-            <Button size="sm" variant="destructive" onClick={endCall}>
+            <Button size="sm" className="min-h-11" variant="destructive" onClick={endCall}>
               <PhoneOff className="w-4 h-4 mr-1" /> End Call
             </Button>
           )}
@@ -270,17 +270,17 @@ const AudioChannel: React.FC<AudioChannelProps> = ({ channelId, userId, server }
       </div>
 
       {/* PARTICIPANTS */}
-      <ScrollArea className="flex-1 p-4 space-y-3">
+      <ScrollArea className="min-h-0 flex-1 space-y-3 p-3 sm:p-4">
         {participants.length === 0 ? (
           <p className="text-sm text-gray-400">No one is in the channel yet 🎧</p>
         ) : (
           participants.map(p => (
             <div key={p.id} className="flex items-center justify-between gap-3 p-2 rounded-md hover:bg-gray-800/50 transition">
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <Avatar className="h-10 w-10">
                   <AvatarFallback>{p.name?.charAt(0).toUpperCase()}</AvatarFallback>
                 </Avatar>
-                <span className="text-sm font-medium">{p.name}</span>
+                <span className="truncate text-sm font-medium">{p.name}</span>
 
                 {/* Render remote audio */}
                 {p.stream && (
