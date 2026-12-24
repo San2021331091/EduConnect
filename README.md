@@ -9,7 +9,7 @@
 * **Shared resources and study materials**, including images, videos, and documents.
 * **Role-based access control** for personalized and secure experiences.
 
-The platform uses a modern **frontend stack using next.js** for responsive, intuitive UI, a scalable **Go Fiber backend** for real-time and core API functionalities, **PostgreSQL** for database management, **CX Genie** for AI services, and **Directus** for a robust admin panel.
+The platform uses a modern **frontend stack using next.js** for responsive, intuitive UI, a scalable **Go Fiber backend** for real-time and core API functionalities, **PostgreSQL** for database management, **Vercel AI Gateway** for AI services, and **Directus** for a robust admin panel.
 
 ---
 
@@ -36,14 +36,14 @@ The platform uses a modern **frontend stack using next.js** for responsive, intu
 
 ### **3.2 AI-Powered Learning Tools**
 
-* **CX Genie (EduConnectGPT)** for:
+* **EduConnect AI Assistant (powered by Vercel AI Gateway)** for:
 
   * Instant academic Q&A responses.
   * Flashcard creation for revision.
   * Summarization of uploaded resources or notes.
   * Content moderation for safe interaction.
 
-* AI integration is fully **frontend-accessible** for real-time user interaction.
+* The AI assistant is available from the chat widget in text channels; requests go through the Next.js `/api/ai-chat` server route so the API key stays server-side.
 
 ### **3.3 Admin Panel (Directus)**
 
@@ -89,7 +89,7 @@ The platform uses a modern **frontend stack using next.js** for responsive, intu
 1. **Pages & Routing** – Next.js file-based system for modularity.
 2. **Component Library** – Modular React components using Shadcn UI and Radix UI.
 3. **State Management** – React hooks for local state; context for global state management.
-4. **API Integration** – Axios for connecting with Fiber backend and CX Genie AI services.
+4. **API Integration** – Axios for connecting with the Fiber backend; AI assistant requests go through the Next.js `/api/ai-chat` route to Vercel AI Gateway.
 5. **Theming & Styling** – Tailwind CSS + Next Themes for responsive, dark/light mode support.
 
 ---
@@ -125,7 +125,7 @@ golang.org/x/text
 * Handle real-time messaging and notifications via WebSocket.
 * Validate JWT tokens for secure role-based access.
 * Perform CRUD operations on PostgreSQL using GORM.
-* Route AI queries to CX Genie and return responses.
+* Route AI queries to Vercel AI Gateway and return responses.
 * Manage file uploads and link them to Cloudinary storage.
 
 **Backend Architecture:**
@@ -134,7 +134,7 @@ golang.org/x/text
 2. **Database Layer** – PostgreSQL via GORM with models for users, messages, resources, and AI logs.
 3. **Authentication Middleware** – JWT validation for secure routes.
 4. **WebSocket Manager** – Handles chat, notifications, and presence updates.
-5. **AI Service Integration** – Connects to CX Genie for academic assistance.
+5. **AI Service Integration** – Connects to Vercel AI Gateway for academic assistance.
 
 **Backend Start Commands:**
 
@@ -194,11 +194,11 @@ The admin panel can be accessed via browser to manage users, resources, and anal
 
 ---
 
-### **4.4 AI / Machine Learning – CX Genie**
+### **4.4 AI / Machine Learning – Vercel AI Gateway**
 
-* Handles academic queries, flashcards, summaries, and moderation.
-* Provides instant responses to frontend requests.
-* Supports structured content for resource creation and review.
+* Handles academic queries, flashcards, and summaries through the EduConnect AI chat widget.
+* The Next.js `/api/ai-chat` server route calls the Vercel AI Gateway OpenAI-compatible endpoint.
+* Deployment needs two environment variables: `AI_GATEWAY_API_KEY` (server-only, never exposed to the browser) and optionally `AI_GATEWAY_MODEL` (defaults to `google/gemini-2.5-flash`).
 
 ---
 
@@ -217,7 +217,7 @@ The admin panel can be accessed via browser to manage users, resources, and anal
 | **Frontend (Next.js + React)** | Render UI, chat, AI tools, resources; role-based conditional rendering   |
 | **Fiber Backend (Go)**         | Serve APIs, handle WebSockets, JWT auth, database operations, AI routing |
 | **PostgreSQL (Neon)**          | Store users, messages, resources, AI logs, and metadata                  |
-| **CX Genie Bot**               | Academic Q&A, flashcards, summaries, moderation                          |
+| **EduConnect AI Assistant**    | Academic Q&A, flashcards, summaries via Vercel AI Gateway               |
 | **Supabase**                   | Authentication, session management, role-based access                    |
 | **Directus**                   | Admin panel for managing users, roles, resources, and analytics          |
 | **Cloudinary**                 | Hosting images, videos, and other shared resources                       |
@@ -236,7 +236,7 @@ The admin panel can be accessed via browser to manage users, resources, and anal
         |                          |
         v                          v
    AI Requests                  Admin Panel
-(CX Genie API)                (Directus)
+(Vercel AI Gateway)                (Directus)
         |
         v
  AI Responses (Q&A, summaries, flashcards)
