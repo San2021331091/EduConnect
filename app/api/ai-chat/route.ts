@@ -3,8 +3,15 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const GATEWAY_URL = "https://ai-gateway.vercel.sh/v1/chat/completions";
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+// GLM 5.3 free is the default primary model. "openrouter/free" is
+// OpenRouter's free-models router: it auto-routes to whichever :free models
+// are currently available, so free-model churn does not break the assistant.
+const DEFAULT_MODELS = [
+  "z-ai/glm-5.3:free",
+  "openrouter/free",
+  "google/gemma-4-31b-it:free",
+];
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 2000;
 const RATE_LIMIT = 20;
@@ -97,7 +104,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const apiKey = process.env.AI_GATEWAY_API_KEY;
+  const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
       { error: "AI assistant is not configured yet." },
@@ -105,18 +112,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const model = process.env.AI_GATEWAY_MODEL || DEFAULT_MODEL;
+  const configuredModel = process.env.OPENROUTER_MODEL?.trim();
+  const models = configuredModel ? [configuredModel] : DEFAULT_MODELS;
 
   let upstream: Response;
   try {
-    upstream = await fetch(GATEWAY_URL, {
+    upstream = await fetch(OPENROUTER_URL, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        "HTTP-Referer":
+          "https://edu-connect-next-gen-git-main-cyber-crafters4.vercel.app",
+        "X-Title": "EduConnect AI",
       },
       body: JSON.stringify({
-        model,
+        model: models[0],
+        models,
         messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
         max_tokens: 800,
         temperature: 0.7,
@@ -134,6 +146,17 @@ export async function POST(request: NextRequest) {
           : "Could not reach the AI assistant. Please try again.",
       },
       { status: timedOut ? 504 : 502 }
+    );
+  }
+
+  if (upstream.status === 429) {
+    // OpenRouter free-tier limit hit. Never forward upstream details.
+    return NextResponse.json(
+      {
+        error:
+          "AI is busy right now (free limit). Please try again in a minute.",
+      },
+      { status: 429 }
     );
   }
 
