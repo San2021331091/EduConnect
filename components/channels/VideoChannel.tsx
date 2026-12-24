@@ -1,16 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Mic, MicOff, Video, VideoOff, Phone } from "lucide-react";
+import { Mic, MicOff, Video, VideoOff, Phone, PhoneOff } from "lucide-react";
 import { Server } from "@/app/model/server/server";
-
-interface Participant {
-  id: string;
-  name: string;
-  stream?: MediaStream;
-  muted: boolean;
-}
+import { usePeerMesh, makePeerId, baseUserId } from "./usePeerMesh";
 
 interface VideoChannelProps {
   channelId: string;
@@ -18,217 +12,240 @@ interface VideoChannelProps {
   server: Server;
 }
 
-const ICE_SERVERS = [
-  { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
-  { urls: "turn:numb.viagenie.ca", username: "webrtc@live.com", credential: "muazkh" },
-];
-
 const VideoChannel = ({ channelId, userId, server }: VideoChannelProps) => {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const timerRef = useRef<number | null>(null);
-
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [joined, setJoined] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(false);
   const [isMicOn, setIsMicOn] = useState(true);
   const [callDuration, setCallDuration] = useState(0);
-  const [timerActive, setTimerActive] = useState(false);
-  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [mediaError, setMediaError] = useState<string | null>(null);
 
-  const pcsRef = useRef<{ [id: string]: RTCPeerConnection }>({});
-  const wsRef = useRef<WebSocket | null>(null);
+  // Unique per-tab peer id: same account in two tabs no longer collides.
+  const [selfId] = useState(() => makePeerId(userId));
 
-  /* ================= CAMERA + MICROPHONE ================= */
+  const getName = useCallback(
+    (peerId: string) => {
+      const member = server.members.find((m) => m.profile?.userID === baseUserId(peerId));
+      return member?.profile?.name || member?.role || "Unknown";
+    },
+    [server]
+  );
+
+  const wsUrl = useMemo(
+    () =>
+      joined && channelId
+        ? `${process.env.NEXT_PUBLIC_FIBER_WEBSOCKET_URL}/ws/video/${channelId}/${selfId}`
+        : null,
+    [joined, channelId, selfId]
+  );
+
+  const { participants, localStream, setLocalStream, leave } = usePeerMesh({
+    wsUrl,
+    selfId,
+    kinds: ["audio", "video"],
+    getName,
+  });
+
+  const localStreamRef = useRef<MediaStream | null>(null);
+  useEffect(() => {
+    localStreamRef.current = localStream;
+  }, [localStream]);
+
+  const stopLocalTracks = useCallback(() => {
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    setLocalStream(null);
+  }, [setLocalStream]);
+
+  /* ================= CAMERA / MIC ================= */
   const toggleCamera = async () => {
+    setMediaError(null);
     if (!isCameraOn) {
-      const mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      setStream(mediaStream);
-      setIsCameraOn(true);
-      setTimerActive(true);
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = mediaStream;
-        videoRef.current.muted = true;
-        await videoRef.current.play();
+      try {
+        const mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: true,
+        });
+        mediaStream.getAudioTracks().forEach((t) => (t.enabled = isMicOn));
+        // Replace tracks on every existing peer + renegotiate, so people
+        // already in the channel actually start seeing/hearing us.
+        localStreamRef.current?.getTracks().forEach((t) => t.stop());
+        setLocalStream(mediaStream);
+        setIsCameraOn(true);
+        if (!joined) setJoined(true);
+      } catch {
+        setMediaError("Camera/microphone access denied. Please allow permission and try again.");
       }
-
-      Object.values(pcsRef.current).forEach(pc =>
-        mediaStream.getTracks().forEach(track => pc.addTrack(track, mediaStream))
-      );
     } else {
-      stream?.getTracks().forEach(track => track.stop());
-      setStream(null);
+      // Camera off: stop only the video track, keep audio flowing.
+      const stream = localStreamRef.current;
+      if (stream) {
+        stream.getVideoTracks().forEach((t) => {
+          t.stop();
+          stream.removeTrack(t);
+        });
+        setLocalStream(new MediaStream(stream.getTracks()));
+      }
       setIsCameraOn(false);
-      setIsMicOn(true);
-      setTimerActive(false);
-      setCallDuration(0);
     }
   };
 
-  const toggleMic = () => {
-    if (!stream) return;
-    stream.getAudioTracks().forEach(track => (track.enabled = !isMicOn));
-    setIsMicOn(prev => !prev);
+  const toggleMic = async () => {
+    const stream = localStreamRef.current;
+    const audioTracks = stream?.getAudioTracks() ?? [];
+    if (audioTracks.length > 0) {
+      const next = !isMicOn;
+      audioTracks.forEach((t) => (t.enabled = next));
+      setIsMicOn(next);
+      return;
+    }
+    // No local stream yet: acquire audio-only so mic works without camera.
+    try {
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const merged = new MediaStream([
+        ...(stream?.getTracks() ?? []),
+        ...audioStream.getAudioTracks(),
+      ]);
+      setLocalStream(merged);
+      setIsMicOn(true);
+      if (!joined) setJoined(true);
+    } catch {
+      setMediaError("Microphone access denied. Please allow permission and try again.");
+    }
   };
 
-  /* ================= WEBRTC PEER CONNECTION ================= */
-  const createPeerConnection = useCallback(
-    (peerId: string) => {
-      // Move getMemberName inside the useCallback to fix memoization warning
-      const getMemberName = (id: string) => {
-        const member = server.members.find((m) => m.profile?.userID === id);
-        return member?.profile?.name || member?.role || "Unknown";
-      };
+  const hangUp = () => {
+    stopLocalTracks();
+    leave();
+    setJoined(false);
+    setIsCameraOn(false);
+    setCallDuration(0);
+  };
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-
-      if (stream) stream.getTracks().forEach(track => pc.addTrack(track, stream));
-
-      pc.ontrack = (event) => {
-        setParticipants(prev => {
-          const exists = prev.find(p => p.id === peerId);
-          if (!exists) return [...prev, { id: peerId, name: getMemberName(peerId), stream: event.streams[0], muted: false }];
-          exists.stream = event.streams[0];
-          return [...prev];
-        });
-      };
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          wsRef.current?.send(
-            JSON.stringify({ type: "ice", candidate: event.candidate, from: userId, to: peerId })
-          );
-        }
-      };
-
-      return pc;
-    },
-    [stream, userId, server]
-  );
-
-  /* ================= WEBSOCKET SIGNALING ================= */
-  useEffect(() => {
-    if (!channelId) return;
-
-    const ws = new WebSocket(`${process.env.NEXT_PUBLIC_FIBER_WEBSOCKET_URL}/ws/video/${channelId}/${userId}`);
-    wsRef.current = ws;
-
-    ws.onopen = () => console.log("Connected to Video WS");
-
-    ws.onmessage = async (event) => {
-      const data = JSON.parse(event.data);
-      const { type, from, sdp, candidate } = data;
-      if (from === userId) return;
-
-      let pc = pcsRef.current[from];
-      if (!pc) {
-        pc = createPeerConnection(from);
-        pcsRef.current[from] = pc;
-      }
-
-      if (type === "join") {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        ws.send(JSON.stringify({ type: "offer", sdp: offer, from: userId, to: from }));
-      }
-
-      if (type === "offer") {
-        if (pc.signalingState !== "stable") return;
-        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        ws.send(JSON.stringify({ type: "answer", sdp: answer, from: userId, to: from }));
-      }
-
-      if (type === "answer") {
-        if (pc.signalingState === "have-local-offer") {
-          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-        }
-      }
-
-      if (type === "ice" && candidate) {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate));
-      }
-    };
-
-    return () => {
-      Object.values(pcsRef.current).forEach(pc => pc.close());
-      pcsRef.current = {};
-      ws.close();
-    };
-  }, [channelId, createPeerConnection, userId]);
+  const rejoin = () => {
+    setCallDuration(0);
+    setJoined(true);
+  };
 
   /* ================= TIMER ================= */
   useEffect(() => {
-    if (!timerActive) return;
-    timerRef.current = window.setInterval(() => setCallDuration(prev => prev + 1), 1000);
+    if (!joined) return;
+    const timer = window.setInterval(() => setCallDuration((prev) => prev + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [joined]);
+
+  // Stop camera/mic when leaving the channel page entirely.
+  useEffect(() => {
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
-  }, [timerActive]);
+  }, []);
+
+  const selfName = getName(selfId);
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-wrap content-start items-start justify-center gap-3 overflow-y-auto p-3 pb-28 text-white sm:p-4 sm:pb-28">
-      {timerActive && (
+      {joined && (
         <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded bg-black/50 px-3 py-1 text-sm font-medium whitespace-nowrap sm:top-4 sm:px-4 sm:text-lg">
           Call Duration: {Math.floor(callDuration / 60).toString().padStart(2, "0")}:
           {(callDuration % 60).toString().padStart(2, "0")}
         </div>
       )}
 
-      <video ref={videoRef} className="hidden" autoPlay muted playsInline />
+      {mediaError && (
+        <div className="w-full max-w-3xl rounded bg-red-900/70 px-3 py-2 text-center text-sm">
+          {mediaError}
+        </div>
+      )}
 
-      {participants.map((p) => (
-        <div
-          key={p.id}
-          className="relative aspect-video w-full max-w-3xl lg:basis-[calc(50%-0.375rem)] overflow-hidden rounded-xl bg-gray-900 shadow-lg"
-        >
-          <div className="absolute top-2 left-2 bg-black bg-opacity-50 px-2 py-1 rounded text-sm font-semibold z-10">
-            {p.name}
+      {!joined && (
+        <div className="flex w-full flex-col items-center gap-3 pt-16 text-center">
+          <p className="text-sm text-gray-300">You left the video channel.</p>
+          <Button className="min-h-11 rounded-full px-6" onClick={rejoin}>
+            <Phone className="mr-2 h-4 w-4" /> Rejoin
+          </Button>
+        </div>
+      )}
+
+      {joined && (
+        <>
+          {/* Local tile: always visible (was hidden before, so users
+              could never see themselves). */}
+          <div className="relative aspect-video w-full max-w-3xl overflow-hidden rounded-xl bg-gray-900 shadow-lg lg:basis-[calc(50%-0.375rem)]">
+            <div className="absolute top-2 left-2 z-10 rounded bg-black bg-opacity-50 px-2 py-1 text-sm font-semibold">
+              {selfName} (You)
+            </div>
+            {isCameraOn && localStream ? (
+              <video
+                autoPlay
+                muted
+                playsInline
+                ref={(el) => {
+                  if (el && el.srcObject !== localStream) el.srcObject = localStream;
+                }}
+                className="h-full w-full -scale-x-100 object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-gray-700 text-3xl font-semibold sm:text-4xl">
+                {selfName.charAt(0).toUpperCase()}
+              </div>
+            )}
           </div>
 
-          {p.stream ? (
-            <video
-              autoPlay
-              playsInline
-              ref={(el) => {
-                if (el) el.srcObject = p.stream;
-              }}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gray-700 text-3xl font-semibold sm:text-4xl">
-              {p.name.charAt(0).toUpperCase()}
+          {participants.map((p) => (
+            <div
+              key={p.id}
+              className="relative aspect-video w-full max-w-3xl overflow-hidden rounded-xl bg-gray-900 shadow-lg lg:basis-[calc(50%-0.375rem)]"
+            >
+              <div className="absolute top-2 left-2 z-10 rounded bg-black bg-opacity-50 px-2 py-1 text-sm font-semibold">
+                {p.name}
+              </div>
+              {p.stream && p.stream.getVideoTracks().length > 0 ? (
+                <video
+                  autoPlay
+                  playsInline
+                  ref={(el) => {
+                    if (el && el.srcObject !== p.stream) {
+                      el.srcObject = p.stream ?? null;
+                      void el.play().catch(() => undefined);
+                    }
+                  }}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gray-700 text-3xl font-semibold sm:text-4xl">
+                  {p.name.charAt(0).toUpperCase()}
+                  {p.stream && (
+                    <audio
+                      autoPlay
+                      ref={(el) => {
+                        if (el && el.srcObject !== p.stream) {
+                          el.srcObject = p.stream ?? null;
+                          void el.play().catch(() => undefined);
+                        }
+                      }}
+                    />
+                  )}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      ))}
+          ))}
+        </>
+      )}
 
       <div className="absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 gap-4 sm:gap-6">
-        <Button size="icon" className="size-12 rounded-full" onClick={toggleMic}>
+        <Button size="icon" className="size-12 rounded-full" onClick={toggleMic} aria-label="Toggle microphone">
           {isMicOn ? <Mic /> : <MicOff />}
         </Button>
-        <Button size="icon" className="size-12 rounded-full" onClick={toggleCamera}>
+        <Button size="icon" className="size-12 rounded-full" onClick={toggleCamera} aria-label="Toggle camera">
           {isCameraOn ? <Video /> : <VideoOff />}
         </Button>
         <Button
           size="icon"
           className="size-12 rounded-full"
           variant="destructive"
-          onClick={() => {
-            stream?.getTracks().forEach((track) => track.stop());
-            setStream(null);
-            setIsCameraOn(false);
-            setIsMicOn(false);
-            setCallDuration(0);
-            setTimerActive(false);
-            Object.values(pcsRef.current).forEach((pc) => pc.close());
-            pcsRef.current = {};
-            setParticipants([]);
-            wsRef.current?.close();
-          }}
+          onClick={joined ? hangUp : rejoin}
+          aria-label={joined ? "Leave call" : "Rejoin call"}
         >
-          <Phone />
+          {joined ? <PhoneOff /> : <Phone />}
         </Button>
       </div>
     </div>

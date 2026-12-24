@@ -479,7 +479,7 @@ func SetupRoutes(app *fiber.App) {
 		return fiber.ErrUpgradeRequired
 	})
 
-	app.Get("/ws/voice/:channelId", websocket.New(realtime.VoiceWebSocket))
+	app.Get("/ws/voice/:channelId/:userId", websocket.New(realtime.VoiceWebSocket))
 
 	// Video channel REST endpoints
 	app.Post("/video/join", func(c *fiber.Ctx) error {

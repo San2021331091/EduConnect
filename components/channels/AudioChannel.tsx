@@ -1,18 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import { Server } from "@/app/model/server/server";
-
-interface AudioParticipant {
-  id: string;
-  name: string;
-  muted?: boolean;
-  stream?: MediaStream;
-}
+import { usePeerMesh, makePeerId, baseUserId } from "./usePeerMesh";
 
 interface AudioChannelProps {
   channelId: string;
@@ -20,215 +14,95 @@ interface AudioChannelProps {
   server: Server;
 }
 
-// ✅ STUN + free TURN server
-const ICE_SERVERS = [
-  { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
-  { urls: "turn:numb.viagenie.ca", username: "webrtc@live.com", credential: "muazkh" }
-];
-
 const AudioChannel: React.FC<AudioChannelProps> = ({ channelId, userId, server }) => {
   const [isMicOn, setIsMicOn] = useState(false);
   const [isCallActive, setIsCallActive] = useState(false);
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  const [participants, setParticipants] = useState<AudioParticipant[]>([]);
   const [callDuration, setCallDuration] = useState(0);
+  const [mutedPeers, setMutedPeers] = useState<Set<string>>(new Set());
+  const [mediaError, setMediaError] = useState<string | null>(null);
 
-  const pcsRef = useRef<{ [id: string]: RTCPeerConnection }>({});
-  const wsRef = useRef<WebSocket | null>(null);
-  const localAudioRef = useRef<HTMLAudioElement | null>(null);
-  const timerRef = useRef<number | null>(null);
+  // Unique per-tab peer id: same account in two tabs no longer collides.
+  const [selfId] = useState(() => makePeerId(userId));
 
-  // ✅ Get member name from server members
-  const getMemberName = (memberId: string) => {
-    const member = server.members.find((m) => m.profile?.userID === memberId);
-    return member?.profile?.name || member?.role || "Unknown";
-  };
+  const getName = useCallback(
+    (peerId: string) => {
+      const member = server.members.find((m) => m.profile?.userID === baseUserId(peerId));
+      return member?.profile?.name || member?.role || "Unknown";
+    },
+    [server]
+  );
+
+  const wsUrl = useMemo(
+    () =>
+      isCallActive && channelId
+        ? `${process.env.NEXT_PUBLIC_FIBER_WEBSOCKET_URL}/ws/voice/${channelId}/${selfId}`
+        : null,
+    [isCallActive, channelId, selfId]
+  );
+
+  const { participants, localStream, setLocalStream, leave } = usePeerMesh({
+    wsUrl,
+    selfId,
+    kinds: ["audio"],
+    getName,
+  });
+
+  const localStreamRef = useRef<MediaStream | null>(null);
+  useEffect(() => {
+    localStreamRef.current = localStream;
+  }, [localStream]);
 
   /* ================= TOGGLE MICROPHONE ================= */
   const toggleMic = async () => {
-    if (!isMicOn) {
-      try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        setStream(mediaStream);
-        setIsMicOn(true);
+    setMediaError(null);
+    const stream = localStreamRef.current;
+    const audioTracks = stream?.getAudioTracks() ?? [];
 
-        if (localAudioRef.current) {
-          localAudioRef.current.srcObject = mediaStream;
-          localAudioRef.current.muted = true;
-          await localAudioRef.current.play();
-        }
+    if (audioTracks.length > 0) {
+      // Mute/unmute by enabling/disabling the existing track. Stopping
+      // and re-adding tracks (old code) broke renegotiation and left
+      // duplicate senders behind.
+      const next = !isMicOn;
+      audioTracks.forEach((t) => (t.enabled = next));
+      setIsMicOn(next);
+      return;
+    }
 
-        // Add track to all existing peers
-        Object.values(pcsRef.current).forEach(pc => {
-          mediaStream.getTracks().forEach(track => pc.addTrack(track, mediaStream));
-        });
-      } catch (err) {
-        console.error("Mic access denied:", err);
-      }
-    } else {
-      stream?.getTracks().forEach(track => track.stop());
-      setStream(null);
-      setIsMicOn(false);
+    try {
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Pushes the track to every existing peer and renegotiates, so
+      // people already in the call start hearing us.
+      setLocalStream(mediaStream);
+      setIsMicOn(true);
+    } catch {
+      setMediaError("Microphone access denied. Please allow permission and try again.");
     }
   };
 
-  /* ================= CREATE PEER CONNECTION ================= */
-  const createPeerConnection = (peerId: string) => {
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        wsRef.current?.send(JSON.stringify({
-          type: "ice",
-          candidate: event.candidate,
-          from: userId,
-          to: peerId
-        }));
-      }
-    };
-
-    pc.ontrack = (event) => {
-      setParticipants(prev => {
-        const exists = prev.find(p => p.id === peerId);
-        if (!exists) {
-          return [...prev, { id: peerId, name: getMemberName(peerId), stream: event.streams[0] }];
-        } else {
-          exists.stream = event.streams[0];
-          return [...prev];
-        }
-      });
-    };
-
-    if (stream) {
-      stream.getTracks().forEach(track => pc.addTrack(track, stream));
-    }
-
-    return pc;
-  };
-
-  /* ================= HANDLE SIGNALING ================= */
-  const handleWSMessage = async (event: MessageEvent) => {
-    const data = JSON.parse(event.data);
-    const { type, from, to, sdp, candidate, name } = data;
-
-    if (from === userId) return;
-    if (to && to !== userId) return;
-
-    if (type === "join") {
-      if (!pcsRef.current[from]) {
-        const pc = createPeerConnection(from);
-        pcsRef.current[from] = pc;
-
-        setParticipants(prev => {
-          if (!prev.find(p => p.id === from)) {
-            return [...prev, { id: from, name: name || getMemberName(from) }];
-          }
-          return prev.map(p => {
-            if (p.id === from) p.name = name || getMemberName(from);
-            return p;
-          });
-        });
-
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-
-        wsRef.current?.send(JSON.stringify({
-          type: "offer",
-          sdp: offer,
-          from: userId,
-          to: from
-        }));
-      }
-    }
-
-    if (type === "offer") {
-      const pc = createPeerConnection(from);
-      pcsRef.current[from] = pc;
-
-      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-
-      wsRef.current?.send(JSON.stringify({
-        type: "answer",
-        sdp: answer,
-        from: userId,
-        to: from
-      }));
-
-      setParticipants(prev => {
-        if (!prev.find(p => p.id === from)) {
-          return [...prev, { id: from, name: name || getMemberName(from) }];
-        }
-        return prev.map(p => {
-          if (p.id === from) p.name = name || getMemberName(from);
-          return p;
-        });
-      });
-    }
-
-    if (type === "answer") {
-      const pc = pcsRef.current[from];
-      if (pc) await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-    }
-
-    if (type === "ice") {
-      const pc = pcsRef.current[from];
-      if (pc && candidate) await pc.addIceCandidate(new RTCIceCandidate(candidate));
-    }
-  };
-
-  /* ================= START CALL ================= */
+  /* ================= START / END CALL ================= */
   const startCall = () => {
-    setIsCallActive(true);
+    if (isCallActive) return;
     setCallDuration(0);
-
-    wsRef.current = new WebSocket(`${process.env.NEXT_PUBLIC_FIBER_WEBSOCKET_URL}/ws/voice/${channelId}`);
-    wsRef.current.onopen = () => {
-      console.log("Connected to voice WebSocket");
-      setParticipants([{ id: userId, name: getMemberName(userId) }]);
-
-      wsRef.current?.send(JSON.stringify({
-        type: "join",
-        from: userId,
-        name: getMemberName(userId)
-      }));
-    };
-
-    wsRef.current.onmessage = handleWSMessage;
-
-    timerRef.current = window.setInterval(() => {
-      setCallDuration(prev => prev + 1);
-    }, 1000);
+    setIsCallActive(true);
   };
 
-  /* ================= END CALL ================= */
   const endCall = () => {
+    leave();
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    setLocalStream(null);
+    setIsMicOn(false);
     setIsCallActive(false);
     setCallDuration(0);
-
-    Object.values(pcsRef.current).forEach(pc => pc.close());
-    pcsRef.current = {};
-
-    stream?.getTracks().forEach(track => track.stop());
-    setStream(null);
-    setIsMicOn(false);
-
-    wsRef.current?.close();
-    wsRef.current = null;
-
-    setParticipants([]);
+    setMutedPeers(new Set());
   };
 
-  /* ================= MUTE / UNMUTE ================= */
   const toggleMuteParticipant = (id: string) => {
-    setParticipants(prev =>
-      prev.map(p => {
-        if (p.id === id) p.muted = !p.muted;
-        return p;
-      })
-    );
+    setMutedPeers((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const formatTime = (seconds: number) => {
@@ -237,14 +111,25 @@ const AudioChannel: React.FC<AudioChannelProps> = ({ channelId, userId, server }
     return `${m}:${s}`;
   };
 
+  /* Timer depends only on call state — the old cleanup effect depended
+     on `stream`, so turning the mic on closed every peer + socket. */
+  useEffect(() => {
+    if (!isCallActive) return;
+    const timer = window.setInterval(() => setCallDuration((prev) => prev + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [isCallActive]);
+
+  // Stop mic when leaving the channel page entirely.
   useEffect(() => {
     return () => {
-      Object.values(pcsRef.current).forEach(pc => pc.close());
-      stream?.getTracks().forEach(track => track.stop());
-      wsRef.current?.close();
-      if (timerRef.current) clearInterval(timerRef.current);
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
-  }, [stream]);
+  }, []);
+
+  const selfName = getName(selfId);
+  const allParticipants = isCallActive
+    ? [{ id: selfId, name: `${selfName} (You)`, stream: undefined }, ...participants]
+    : [];
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-gray-900 text-white">
@@ -269,12 +154,16 @@ const AudioChannel: React.FC<AudioChannelProps> = ({ channelId, userId, server }
         </div>
       </div>
 
+      {mediaError && (
+        <div className="bg-red-900/70 px-3 py-2 text-center text-sm">{mediaError}</div>
+      )}
+
       {/* PARTICIPANTS */}
       <ScrollArea className="min-h-0 flex-1 space-y-3 p-3 sm:p-4">
-        {participants.length === 0 ? (
+        {allParticipants.length === 0 ? (
           <p className="text-sm text-gray-400">No one is in the channel yet 🎧</p>
         ) : (
-          participants.map(p => (
+          allParticipants.map(p => (
             <div key={p.id} className="flex items-center justify-between gap-3 p-2 rounded-md hover:bg-gray-800/50 transition">
               <div className="flex min-w-0 items-center gap-2">
                 <Avatar className="h-10 w-10">
@@ -288,27 +177,28 @@ const AudioChannel: React.FC<AudioChannelProps> = ({ channelId, userId, server }
                     autoPlay
                     ref={el => {
                       if (el) {
-                        el.srcObject = p.stream!;
-                        el.muted = p.muted ?? false;
+                        if (el.srcObject !== p.stream) el.srcObject = p.stream ?? null;
+                        el.muted = mutedPeers.has(p.id);
+                        void el.play().catch(() => undefined);
                       }
                     }}
                   />
                 )}
               </div>
-              <Button
-                size="icon"
-                variant={p.muted ? "destructive" : "secondary"}
-                onClick={() => toggleMuteParticipant(p.id)}
-              >
-                {p.muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-              </Button>
+              {p.id !== selfId && (
+                <Button
+                  size="icon"
+                  variant={mutedPeers.has(p.id) ? "destructive" : "secondary"}
+                  onClick={() => toggleMuteParticipant(p.id)}
+                  aria-label={`Mute or unmute ${p.name}`}
+                >
+                  {mutedPeers.has(p.id) ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </Button>
+              )}
             </div>
           ))
         )}
       </ScrollArea>
-
-      {/* Local audio */}
-      <audio ref={localAudioRef} autoPlay className="hidden" />
     </div>
   );
 };

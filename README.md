@@ -134,6 +134,16 @@ golang.org/x/text
 2. **Database Layer** – PostgreSQL via GORM with models for users, messages, resources, and AI logs.
 3. **Authentication Middleware** – JWT validation for secure routes.
 4. **WebSocket Manager** – Handles chat, notifications, and presence updates.
+
+**Voice/Video Channels (WebRTC):** Full-mesh peer-to-peer calls with
+perfect-negotiation signaling over `/ws/voice/:channelId/:userId` and
+`/ws/video/:channelId/:userId` (`userId` is a unique per-tab peer id).
+The server sends the joiner the existing peer list, notifies existing
+members to offer, forwards offer/answer/ICE only to the addressed peer,
+and broadcasts leave on disconnect. STUN is always used; for users
+behind strict NATs, configure a TURN server via `NEXT_PUBLIC_TURN_URL`,
+`NEXT_PUBLIC_TURN_USERNAME`, and `NEXT_PUBLIC_TURN_CREDENTIAL`
+(see `.env.example`) — without TURN some networks cannot connect.
 5. **AI Service Integration** – Connects to OpenRouter free models for academic assistance.
 
 **Backend Start Commands:**
